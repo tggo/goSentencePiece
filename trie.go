@@ -7,10 +7,21 @@ import "encoding/binary"
 // and terminal nodes store the vocabulary piece ID. The trie supports
 // incremental byte-by-byte traversal via Traverse, matching the Darts-clone
 // traverse() behavior used by the reference SentencePiece C++ implementation.
+//
+// Children are kept as a label-sorted slice instead of a dense [256] pointer
+// array: SentencePiece vocabularies have hundreds of thousands of mostly
+// single-child nodes, and a dense array per node costs kilobytes per node.
 type ByteTrie struct {
-	children [256]*ByteTrie
+	children []trieEdge
 	pieceID  int  // -1 if not a terminal node
 	hasValue bool // true if this node represents a piece
+}
+
+// trieEdge is one labelled outgoing edge of a ByteTrie node. Edges are kept
+// sorted by label so lookups stay logarithmic in the node degree.
+type trieEdge struct {
+	label byte
+	child *ByteTrie
 }
 
 // NewByteTrie creates a new empty ByteTrie with no children and pieceID -1
@@ -21,17 +32,38 @@ func NewByteTrie() *ByteTrie {
 	}
 }
 
+// findEdge returns the position where label belongs in the sorted edge slice
+// and whether it is present there.
+func findEdge(edges []trieEdge, label byte) (int, bool) {
+	lo, hi := 0, len(edges)
+	for lo < hi {
+		mid := int(uint(lo+hi) >> 1)
+		if edges[mid].label < label {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return lo, lo < len(edges) && edges[lo].label == label
+}
+
 // Insert adds a piece (as byte sequence) to the trie.
 func (t *ByteTrie) Insert(piece string, id int) {
 	node := t
 	for i := 0; i < len(piece); i++ {
 		b := piece[i]
-		child := node.children[b]
-		if child == nil {
-			child = NewByteTrie()
-			node.children[b] = child
+		pos, found := findEdge(node.children, b)
+		if !found {
+			child := NewByteTrie()
+			edges := make([]trieEdge, len(node.children)+1)
+			copy(edges, node.children[:pos])
+			edges[pos] = trieEdge{label: b, child: child}
+			copy(edges[pos+1:], node.children[pos:])
+			node.children = edges
+			node = child
+		} else {
+			node = node.children[pos].child
 		}
-		node = child
 	}
 	node.pieceID = id
 	node.hasValue = true
@@ -45,10 +77,11 @@ func (t *ByteTrie) Insert(piece string, id int) {
 //	-1 if transition exists but not terminal
 //	>= 0 the piece ID at this node
 func (t *ByteTrie) Traverse(b byte) (*ByteTrie, int) {
-	child := t.children[b]
-	if child == nil {
+	pos, found := findEdge(t.children, b)
+	if !found {
 		return nil, -2
 	}
+	child := t.children[pos].child
 	if child.hasValue {
 		return child, child.pieceID
 	}
