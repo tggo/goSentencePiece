@@ -171,10 +171,14 @@ func parseJSONVocab(modelType ModelType, raw json.RawMessage) ([]Piece, map[stri
 	}
 }
 
+// buildModelTrie fills m.vocabTrie with the pieces the encoder looks up there.
+// Unigram matches every normal and user-defined piece. BPE finds merges through
+// pieceIndex and uses the trie only for user-defined pieces, so indexing its
+// whole vocabulary would waste memory.
 func buildModelTrie(m *Model) {
 	m.vocabTrie = NewByteTrie()
 	for i, p := range m.pieces {
-		if p.Type == PieceNormal || p.Type == PieceUserDefined {
+		if p.Type == PieceUserDefined || (p.Type == PieceNormal && m.modelType != ModelTypeBPE) {
 			m.vocabTrie.Insert(p.Piece, i)
 		}
 	}

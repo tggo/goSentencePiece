@@ -183,14 +183,25 @@ func (e *Encoder) mergeConsecutiveUnk(pieces []encodedPiece) []encodedPiece {
 	}
 
 	merged := make([]encodedPiece, 0, len(pieces))
-	for _, p := range pieces {
-		isUnk := p.id == e.model.unkID
-		if isUnk && len(merged) > 0 && merged[len(merged)-1].id == e.model.unkID {
-			// Merge with previous UNK.
-			merged[len(merged)-1].piece += p.piece
-		} else {
-			merged = append(merged, p)
+	for i := 0; i < len(pieces); {
+		// Find the end of the UNK run starting at i.
+		end := i
+		for end < len(pieces) && pieces[end].id == e.model.unkID {
+			end++
 		}
+		if end-i < 2 {
+			merged = append(merged, pieces[i])
+			i++
+			continue
+		}
+
+		// Join the run in one go: += per piece is quadratic on long runs.
+		var run strings.Builder
+		for _, p := range pieces[i:end] {
+			run.WriteString(p.piece)
+		}
+		merged = append(merged, encodedPiece{id: e.model.unkID, piece: run.String()})
+		i = end
 	}
 	return merged
 }

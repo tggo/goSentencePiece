@@ -30,7 +30,3 @@ linters:
         linters:
           - errcheck
           - gocyclo
-
-issues:
-  exclude-dirs:
-    - proto

@@ -150,13 +150,7 @@ func loadModelFromBytes(data []byte) (*Model, error) {
 		m.precompiledCharsmap = ns.GetPrecompiledCharsmap()
 	}
 
-	// Build byte-level trie for prefix matching.
-	m.vocabTrie = NewByteTrie()
-	for i, p := range m.pieces {
-		if p.Type == PieceNormal || p.Type == PieceUserDefined {
-			m.vocabTrie.Insert(p.Piece, i)
-		}
-	}
+	buildModelTrie(m)
 
 	// Precompute min/max scores.
 	m.minScoreVal = float32(math.MaxFloat32)
